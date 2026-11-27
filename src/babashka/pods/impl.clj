@@ -1,7 +1,8 @@
 (ns babashka.pods.impl
   {:no-doc true}
   (:refer-clojure :exclude [read])
-  (:require [babashka.pods.impl.resolver :as resolver]
+  (:require [babashka.pods.classpath-manifest :as cm]
+            [babashka.pods.impl.resolver :as resolver]
             [bencode.core :as bencode]
             [cheshire.core :as cheshire]
             [clojure.edn :as edn]
@@ -358,25 +359,42 @@
   (binding [*out* *err*]
     (println (str/join " " (map pr-str strs)))))
 
-(defn resolve-pod [pod-spec {:keys [:version :path :force] :as opts}]
-  (when (qualified-symbol? pod-spec)
-    (when (and (not version) (not path))
-      (throw (IllegalArgumentException. "Version or path must be provided")))
-    (when (and version path)
-      (throw (IllegalArgumentException. "You must provide either version or path, not both"))))
-  (let [resolved (when (and (qualified-symbol? pod-spec) version)
-                   (resolver/resolve pod-spec version force))
-        opts (if resolved
-               (if-let [extra-opts (:options resolved)]
-                 (merge opts extra-opts)
+(defn resolve-pod [pod-spec {:keys [:version :path :force :classpath-manifest :manifest] :as opts}]
+  (let [classpath-manifest (when (and (qualified-symbol? pod-spec)
+                                      (or manifest
+                                          classpath-manifest
+                                          (and (not version) (not path))))
+                             ;; manifest supplied by the caller, or no version
+                             ;; or path given: look for a pod manifest shipped
+                             ;; on the classpath by a wrapper library (see
+                             ;; babashka#1291)
+                             (or manifest
+                                 (cm/find-manifest pod-spec)))
+        _ (when (qualified-symbol? pod-spec)
+            (when (and (not version) (not path) (not classpath-manifest))
+              (throw (IllegalArgumentException. "Version or path must be provided")))
+            (when (and version path)
+              (throw (IllegalArgumentException. "You must provide either version or path, not both"))))]
+    (let [resolved (cond
+                     classpath-manifest
+                     (resolver/install-manifest pod-spec classpath-manifest force)
+
+                     (and (qualified-symbol? pod-spec) version)
+                     (resolver/resolve pod-spec version force))
+          opts (cond-> opts
+                 (and resolved (not version) classpath-manifest)
+                 (assoc :version (:pod/version classpath-manifest)))
+          opts (if resolved
+                 (if-let [extra-opts (:options resolved)]
+                   (merge opts extra-opts)
+                   opts)
                  opts)
-               opts)
-        pod-spec (cond
-                   resolved [(:executable resolved)]
-                   path [path]
-                   (string? pod-spec) [pod-spec]
-                   :else pod-spec)]
-    {:pod-spec pod-spec, :opts opts}))
+          pod-spec (cond
+                     resolved [(:executable resolved)]
+                     path [path]
+                     (string? pod-spec) [pod-spec]
+                     :else pod-spec)]
+      {:pod-spec pod-spec, :opts opts})))
 
 (defn run-pod [pod-spec {:keys [:transport] :as _opts}]
   (let [pb (ProcessBuilder. ^java.util.List pod-spec)

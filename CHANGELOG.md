@@ -6,6 +6,7 @@
 - [#59](https://github.com/babashka/pods/issues/59): delete port file on exit
 - [#65](https://github.com/babashka/pods/issues/65): fix warnings when defining var with core name in JVM
 - [#66](https://github.com/babashka/pods/issues/66): Allow metadata on fn arguments for transit+json
+- Discover pod manifests on the classpath (`META-INF/babashka/pods/manifests/<pod-name>/manifest.edn`), so `load-pod` with a bare symbol and no `:version` resolves pods shipped by wrapper libraries ([babashka#1291](https://github.com/babashka/babashka/issues/1291))
 
 ## v0.2.0
 

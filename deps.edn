@@ -20,4 +20,7 @@
    :main-opts ["-m" "kaocha.runner"]}
   :test-pod
   {:extra-paths ["src" "test-pod"]
-   :main-opts ["-m" "pod.test-pod"]}}}
+   :main-opts ["-m" "pod.test-pod"]}
+  :classpath-pod
+  {:extra-paths ["src" "test-resources"]
+   :main-opts ["-m" "test.classpath-pod"]}}}

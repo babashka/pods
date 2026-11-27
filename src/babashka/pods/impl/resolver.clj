@@ -106,13 +106,16 @@
 (defn download [source ^java.io.File dest verbose?]
   (when verbose? (warn "Downloading" source "to" (.getPath dest)))
   (let [source (URL. source)
-        dest (io/file dest)
-        conn ^HttpURLConnection (.openConnection ^URL source)]
-    (.setInstanceFollowRedirects conn true)
-    (.connect conn)
+        dest (io/file dest)]
     (io/make-parents dest)
-    (with-open [is (.getInputStream conn)]
-      (io/copy is dest))))
+    (if (= "file" (.getProtocol source))
+      (with-open [is (.openStream ^URL source)]
+        (io/copy is dest))
+      (let [conn ^HttpURLConnection (.openConnection ^URL source)]
+        (.setInstanceFollowRedirects conn true)
+        (.connect conn)
+        (with-open [is (.getInputStream conn)]
+          (io/copy is dest))))))
 
 (defn repo-dir []
   (io/file (if-let [pods-dir (System/getenv "BABASHKA_PODS_DIR")]
@@ -223,3 +226,60 @@
                           (io/file ddir (:artifact/executable artifact)))) artifacts)]
       {:executable (.getAbsolutePath ^java.io.File (first execs))
        :options (:pod/options manifest)})))
+
+(defn install-manifest
+  "Resolves the executable for `qsym` from a pod manifest that was found
+  outside of the pod-registry (e.g. on the classpath, see
+  babashka.pods.classpath-manifest). Downloads (or copies, for local file:
+  URLs) and unpacks the artifact for the current OS/arch into the pod cache,
+  just like resolve does for registry manifests."
+  ([qsym manifest] (install-manifest qsym manifest false))
+  ([qsym manifest force?]
+   (let [artifacts (match-artifacts manifest)
+         cdir (cache-dir manifest)
+         ddir (data-dir manifest)
+         execs (mapv (fn [artifact]
+                       (let [url (:artifact/url artifact)
+                             file-name (last (str/split url #"/"))
+                             cache-file (io/file cdir file-name)
+                             executable (io/file ddir (:artifact/executable artifact))]
+                         (when (or force? (not (.exists executable)))
+                           (warn (format "Downloading pod %s (%s)" qsym (:pod/version manifest)))
+                           (download url cache-file false)
+                           (when-let [expected-sha (:artifact/hash artifact)]
+                             (let [sha (sha256 cache-file)]
+                               (when-not (= (str/replace expected-sha #"^sha256:" "")
+                                            sha)
+                                 (throw (ex-info (str "Wrong SHA-256 for file" (str cache-file))
+                                                 {:sha sha
+                                                  :expected-sha expected-sha})))))
+                         (let [filename (.getName cache-file)]
+                           (cond (str/ends-with? filename ".zip")
+                                 (do (unzip {:zip-file cache-file
+                                             :destination-dir ddir
+                                             :verbose false})
+                                     (.delete cache-file))
+                                 (or (str/ends-with? filename ".tgz")
+                                     (str/ends-with? filename ".tar.gz"))
+                                 (do (un-tgz cache-file ddir
+                                             false)
+                                     (.delete cache-file))
+                                 ;; plain executable (e.g. from a local file:
+                                 ;; URL in a classpath wrapper manifest): move
+                                 ;; it into the cache location
+                                 :else
+                                 (do (.mkdirs ddir)
+                                     (java.nio.file.Files/move
+                                       (.toPath cache-file)
+                                       (.toPath ^java.io.File executable)
+                                       ^"[Ljava.nio.file.CopyOption;"
+                                       (into-array
+                                         java.nio.file.CopyOption
+                                         [java.nio.file.StandardCopyOption/REPLACE_EXISTING])))))
+                         (make-executable ddir [(:artifact/executable artifact)] false)
+                         (warn (format "Successfully installed pod %s (%s)"
+                                       qsym (:pod/version manifest))))
+                         (io/file ddir (:artifact/executable artifact))))
+                     artifacts)]
+     {:executable (.getAbsolutePath ^java.io.File (first execs))
+      :options (:pod/options manifest)})))

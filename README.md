@@ -113,6 +113,48 @@ Then you can just require the pods in your code like any other clojure lib:
 
 The pods will then be loaded on demand when you require them. No need to call `load-pod` explicitly.
 
+### Pod wrapper libraries (classpath manifests)
+
+A library that needs a pod can ship the pod coordinates with itself, so that
+consumers do not have to declare `:pods` in their `bb.edn`. The library adds a
+pod manifest as a classpath resource at:
+
+```
+META-INF/babashka/pods/manifests/<fully.qualified.pod-name>/manifest.edn
+```
+
+The manifest uses the same format as the
+[pod-registry](https://github.com/babashka/pod-registry) manifests
+(`:pod/name`, `:pod/version`, `:pod/artifacts` with `:os/name`, `:os/arch`,
+`:artifact/url` and `:artifact/executable` per artifact), plus an optional
+`:pod/namespaces` key listing the namespaces the pod provides:
+
+```clojure
+{:pod/name io.github.babashka/fswatcher
+ :pod/version "0.0.5"
+ :pod/namespaces [pod.babashka.fswatcher]
+ :pod/artifacts
+ [{:os/name "Mac OS X"
+   :os/arch "aarch64"
+   :artifact/url "https://../pod-babashka-filewatcher-aarch64-apple-darwin.gz"
+   :artifact/executable "pod-babashka-filewatcher"}]}
+```
+
+With such a wrapper library on the classpath (via `:deps`), consumers can
+simply require the pod namespace from any code — including code inside
+dependencies — and `babashka.pods/load-pod` called with a bare symbol and no
+version:
+
+```clojure
+(require '[pod.babashka.fswatcher :as fw]) ; resolves via the classpath manifest
+(babashka.pods/load-pod 'io.github.babashka/fswatcher) ; ditto, no :version needed
+```
+
+The classpath is only consulted when a namespace cannot be resolved any other
+way (and when `load-pod` is called without `:version`/`:path`), so there is no
+startup cost. `bb prepare` also pre-downloads and caches the metadata of pods
+discovered this way. See [babashka#1291](https://github.com/babashka/babashka/issues/1291).
+
 ## Sci
 
 To use pods in a [sci](https://github.com/borkdude/sci) based project, see
