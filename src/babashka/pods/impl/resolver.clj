@@ -107,8 +107,9 @@
   (when verbose? (warn "Downloading" source "to" (.getPath dest)))
   (let [source (URL. source)
         dest (io/file dest)
-        conn ^HttpURLConnection (.openConnection ^URL source)]
-    (.setInstanceFollowRedirects conn true)
+        conn ^java.net.URLConnection (.openConnection ^URL source)]
+    (when (instance? HttpURLConnection conn)
+      (.setInstanceFollowRedirects ^HttpURLConnection conn true))
     (.connect conn)
     (io/make-parents dest)
     (with-open [is (.getInputStream conn)]
@@ -142,6 +143,23 @@
       (edn/read-string (slurp f))
       (do (download (github-url qsym version) f false)
           (edn/read-string (slurp f))))))
+
+(def manifest-prefix "META-INF/babashka/pods/manifests")
+
+(defn classpath-manifest
+  "Returns the manifest of pod qsym at version from the classpath, or nil if absent.
+  resource-fn is a function from a resource path to a URL or nil.
+  Throws if an artifact in the manifest lacks :artifact/hash."
+  [resource-fn qsym version]
+  (when-let [url (resource-fn (str manifest-prefix "/" qsym "/" version "/manifest.edn"))]
+    (let [manifest (edn/read-string (slurp url))]
+      (doseq [artifact (:pod/artifacts manifest)]
+        (when-not (:artifact/hash artifact)
+          (throw (ex-info (format "Missing :artifact/hash for %s in %s"
+                                  (:artifact/url artifact) url)
+                          {:manifest (str url)
+                           :artifact artifact}))))
+      manifest)))
 
 (defn cache-dir
   ^java.io.File
@@ -185,10 +203,8 @@
                  (.digest digest))
         (String. "UTF-8"))))
 
-(defn resolve [qsym version force?]
-  (when-not (string? version)
-    (throw (IllegalArgumentException. "Version must be provided for resolving from pod registry!")))
-  (when-let [manifest (pod-manifest qsym version force?)]
+(defn resolve-manifest [qsym version force? manifest]
+  (when manifest
     (let [artifacts (match-artifacts manifest)
           cdir (cache-dir manifest)
           ddir (data-dir manifest)
@@ -223,3 +239,12 @@
                           (io/file ddir (:artifact/executable artifact)))) artifacts)]
       {:executable (.getAbsolutePath ^java.io.File (first execs))
        :options (:pod/options manifest)})))
+
+(defn resolve
+  ([qsym version force?] (resolve qsym version force? io/resource))
+  ([qsym version force? resource-fn]
+   (when-not (string? version)
+     (throw (IllegalArgumentException. "Version must be provided for resolving from pod registry!")))
+   (resolve-manifest qsym version force?
+                     (or (classpath-manifest resource-fn qsym version)
+                         (pod-manifest qsym version force?)))))

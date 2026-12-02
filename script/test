@@ -11,6 +11,7 @@ echo "Testing edn"
 clojure -M:test -n babashka.pods.jvm-test
 clojure -M:sci:test -n babashka.pods.sci-test
 clojure -M:test -n babashka.pods.impl-test
+BABASHKA_PODS_DIR="$(mktemp -d)" clojure -M:test -n babashka.pods.classpath-manifest-test
 
 # format = json
 BABASHKA_POD_TEST_FORMAT=json
