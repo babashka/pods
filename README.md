@@ -113,6 +113,41 @@ Then you can just require the pods in your code like any other clojure lib:
 
 The pods will then be loaded on demand when you require them. No need to call `load-pod` explicitly.
 
+### In a library
+
+Ship the pod manifest in your library to load the pod without the pod registry. Put it on the library's classpath at:
+
+```
+META-INF/babashka/pods/manifests/<pod-namespace>/<pod-name>/<version>/manifest.edn
+```
+
+The manifest uses the [pod-registry](https://github.com/babashka/pod-registry) format. Every artifact needs an `:artifact/hash`:
+
+```clojure
+{:pod/name org.babashka/instaparse
+ :pod/version "0.0.7"
+ :pod/artifacts
+ [{:os/name "Mac.*"
+   :os/arch "aarch64"
+   :artifact/url "https://github.com/babashka/pod-babashka-instaparse/releases/download/v0.0.7/pod-babashka-instaparse-0.0.7-macos-aarch64.zip"
+   :artifact/executable "pod-babashka-instaparse"
+   :artifact/hash "sha256:SZ5IliDTt87rTmEXyl4aOVFCMIRaj0kW/ZjnOhfXYMw="}]}
+```
+
+Compute a hash with:
+
+```shell
+echo "sha256:$(openssl dgst -sha256 -binary pod.zip | base64)"
+```
+
+Load the pod in the library's code:
+
+```clojure
+(pods/load-pod 'org.babashka/instaparse "0.0.7")
+```
+
+`load-pod` reads the manifest from the classpath, or from the pod registry if absent. `bb prepare` downloads every pod with a manifest on the classpath.
+
 ## Sci
 
 To use pods in a [sci](https://github.com/borkdude/sci) based project, see
