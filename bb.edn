@@ -16,7 +16,7 @@
                         (let [new-version (utils/format-version)]
                           (spit "CHANGELOG.md" (str/replace-first changelog
                                                                  "## Unreleased"
-                                                                 (str "## v" new-version)))
+                                                                 (str "## v" new-version " (" (java.time.LocalDate/now) ")")))
                           (spit "README.md" (str/replace (slurp "README.md")
                                                          old-version
                                                          new-version))
