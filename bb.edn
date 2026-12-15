@@ -1,2 +1,30 @@
-{:tasks {test {:doc "Run tests"
-               :task (shell "script/test")}}}
+{:deps {io.github.babashka/deps-deploy {:mvn/version "0.0.1"}}
+ :paths ["bb"]
+ :tasks
+ {:requires ([clojure.string :as str]
+             [utils])
+
+  test {:doc "Run tests"
+        :task (shell "script/test")}
+
+  bump-release {:doc "Bump release counter and turn the Unreleased changelog header into the new version"
+                :task (let [old-version (utils/format-version)
+                            changelog (slurp "CHANGELOG.md")]
+                        (when-not (str/includes? changelog "## Unreleased")
+                          (throw (ex-info "CHANGELOG.md has no ## Unreleased header" {})))
+                        (utils/bump-version)
+                        (let [new-version (utils/format-version)]
+                          (spit "CHANGELOG.md" (str/replace-first changelog
+                                                                 "## Unreleased"
+                                                                 (str "## v" new-version)))
+                          (spit "README.md" (str/replace (slurp "README.md")
+                                                         old-version
+                                                         new-version))
+                          (shell "git add version.edn README.md CHANGELOG.md")
+                          (shell "git commit -m" (str "v" new-version))
+                          (shell "git tag" (str "v" new-version))
+                          (shell "git push --tags")))}
+
+  publish {:doc "Publish to clojars, then push"
+           :extra-paths ["."]
+           :exec-fn tasks/publish}}}
